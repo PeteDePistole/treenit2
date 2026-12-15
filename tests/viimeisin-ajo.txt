@@ -1,0 +1,112 @@
+Testiajo 2026-12-10 (sovellusversio julkaistu 10.12.2026, vienti)
+
+=== tests/ajastin-piippaus.test.js
+A start                                      timer 0:00  pending(s from now) [89.6, 119.6, 119.9, 149.6, 149.9, 150.1]  played 0  ctx running  wake 1/0  ping false
+B wall +89 s, back on page → re-synced       timer 1:29  pending(s from now) [0.5, 30.5, 30.8, 60.5, 60.8, 61]  played 0  ctx running  wake 1/0  ping false
+B2 after 1:30 passed (2 s real)              timer 1:31  pending(s from now) [28.5, 28.8, 58.5, 58.8, 59]  played 1  ctx running  wake 1/0  ping true
+B3 re-sync again → 1:30 not repeated         timer 1:31  pending(s from now) [28.4, 28.7, 58.4, 58.7, 58.9]  played 1  ctx running  wake 1/0  ping true
+C sound off across 2:00 (>5 s late) → skipped timer 2:12  pending(s from now) [17.8, 18, 18.3]  played 1  ctx running  wake 1/0  ping true
+D sound back 1-2 s after 2:30 → plays now    timer 2:31  pending(s from now) [0.1, 0.4]  played 2  ctx running  wake 1/0  ping true
+D2 after it played                           timer 2:32  pending(s from now) []  played 4  ctx running  wake 1/0  ping true
+E past 2:35 → screen lock released           timer 2:37  pending(s from now) []  played 4  ctx running  wake 1/1  ping true
+F restarted                                  timer 0:00  pending(s from now) [89.8, 119.8, 120, 149.8, 150, 150.3]  played 4  ctx running  wake 2/1  ping false
+G Lopeta → all cancelled                     timer 0:00  pending(s from now) []  played 4  ctx running  wake 2/2  ping false
+errors []
+
+=== tests/avauspaiva.test.js
+L0 no history (keeps saved/default): PÄIVÄ 1
+L last = päivä 1                       → opens PÄIVÄ 2
+L last = päivä 2                       → opens PÄIVÄ 3
+L last = päivä 3                       → opens PÄIVÄ 1
+L päivä 3 newest by date, stored first → opens PÄIVÄ 1
+L delete in Kehitys → stays on KEHITYS
+C tapEarly=false: before load PÄIVÄ 1 → after load PÄIVÄ 3 → after a later save PÄIVÄ 3
+C tapEarly=true: before load PÄIVÄ 1 → after load PÄIVÄ 1 → after a later save PÄIVÄ 1
+errors []
+
+=== tests/kehonpaino-ja-perustiedot.test.js
+day2 (no weight yet) {"field":false,"info":"Kehonpainoa ei ole vielä kirjattu. Se kysytään päivän 1 tallennuksessa."}
+day1 {"field":true,"info":null}
+day2 {"field":false,"info":"Kehonpaino 84,5 kg päivän 1 tallennuksesta (10.12.)."}
+day3 {"field":false,"info":"Kehonpaino 84,5 kg päivän 1 tallennuksesta (10.12.)."}
+history [{"day":0,"bw":84.5,"bwCopied":false},{"day":1,"bw":84.5,"bwCopied":true},{"day":2,"bw":84.5,"bwCopied":true}]
+coach subtitle: Mies, 41 v · kommentit, voimatasot ja kannustus
+- Kommentoi aina sopivissa kohdin myös voimatasoja: absoluuttinen voima (e1RM kg) ja suhteellinen voima (e1RM / kehonpaino). Sijoita tasot karkeasti yleisiin voimastandardeihin (esim. aloittelija / keskitaso / edistynyt / erittäin edistynyt, kuten tunnetut kehonpainokertoimet kyykylle, maastavedolle, penkille ja pystypunnerrukselle) ja kerro mitä seuraava taso vaatisi. Treenaajan sukupuoli ja ikä kerrotaan datassa: vertaa miesten standardeihin ja huomioi ikä tarvittaessa (esim. masters-ikäluokka). Liikkeen suoritustapaa ei tiedetä, joten mainitse se tarvittaessa lyhyesti. CUT-jaksolla painon laskiessa sama e1RM tarkoittaa nousevaa suhteellista voimaa – nosta se esiin.
+Treenaaja: mies, ikä noin 41 v (syntynyt 1985)
+Kehonpaino (punnitaan päivän 1 yhteydessä, päivät 2 ja 3 käyttävät samaa painoa): 2026-12-10 84,5 kg
+Voimatasot (e1RM kg, suhde viimeisimpään kehonpainoon 84,5 kg):
+Tehtävä: Arvioi voimatasot: absoluuttinen ja kehonpainoon suhteutettu voima päänostoissa, taso yleisiin voimastandardeihin verrattuna, liikkeiden väliset epätasapainot (esim. kyykky vs. maastaveto, penkki vs. pystypunnerrus) ja mitä seuraava taso vaatisi. Tässä vastauksessa saa olla enintään noin 180 sanaa.
+errors []
+
+=== tests/pohjat-arviot.test.js
+1 existing sync → ratings carried, hand-edited weight kept: Lisää painoa | 142,5  ;  Älä nosta painoja | 95
+2 reload, no change: Lisää painoa | 142,5  ;  Älä nosta painoja | 95
+3 hand-changed rating: OK | 142,5  ;  Älä nosta painoja | 95
+4 hand change survives reload: OK | 142,5  ;  Älä nosta painoja | 95
+5 newer save → its ratings + weights: Älä nosta painoja | 145  ;  Ei arviota | 95
+errors []
+
+=== tests/pohjat-kommentit.test.js
+1 newest saved comments carried, hand-edited weight kept: "Uusin kommentti" / "Penkki kevyt"  | weight 142,5
+2 hand-written comment survives reload:           "kirjoitettu seuraavaa kertaa varten" / "Penkki kevyt"  | weight 142,5
+3 newer save (first comment cleared there):        "" / "Penkki ok"  | weight 140
+4 newest save from an old version (no comments):   "" / "Penkki ok"  | weight 140
+5 saved in app, reopened:                          "Tänään hyvä veto" / "Penkki ok"  | weight 140
+errors []
+
+=== tests/pohjat-toistot-painot.test.js
+1 default template: 7x135 7x135 7x135
+2 after history (4x6x140): 6x140 6x140 6x140 6x140
+3 manual edit survives reload: 6x141,25 6x140 6x140 6x140
+4 in progress, newer save not applied: 6x141,25 6x140 6x140 6x140
+5 after unticking, newer save applied: 6x145 6x145 6x145 6x145
+local errors []
+6 cloud before snapshot: 7x135 7x135 7x135
+7 cloud after snapshot (4x6x150): 6x150 6x150 6x150 6x150 | last line: Viime kerta 27.11.: 6/6/6/6 × 150 kg
+cloud errors []
+
+=== tests/tallennuskysely.test.js
+before last [false,"Tallenna treeni historiaan"]
+scrollY 0
+after last [true,"Kaikki sarjat tehty! Tallennetaanko treeni?"] focused: BODY
+manual [true,"Tallenna treeni historiaan"]
+errors []
+
+=== tests/vienti.test.js
+w=400 downloads=true: day view button hidden, Kehitys shown export right edge 169 → gap 8 px → CUT starts 177
+file: treenit-2026-12-10.csv | BOM: true
+Päivämäärä;Päivä;Päivän nimi;Jakso;Kehonpaino kg;Liike;Sarja;Toistot / metrit;Yksikkö;Paino kg;Tehty;Arvio;Kommentti
+2026-12-08;1;Takaketju + työntö;CUT;84,5;Maastaveto;1;6;toistoa;137,5;kyllä;Lisää painoa;"Hyvä; ""kevyt"" veto
+seuraavaksi 140"
+2026-12-08;1;Takaketju + työntö;CUT;84,5;Maastaveto;2;6;toistoa;137,5;ei;Lisää painoa;"Hyvä; ""kevyt"" veto
+seuraavaksi 140"
+2026-12-08;1;Takaketju + työntö;CUT;84,5;'=Dippi;1;8;toistoa;0;kyllä;Ei arviota;
+2026-12-10;2;Etureidet;CUT;84,5;Kelkan työntö;1;6;m;137,5;kyllä;Lisää painoa;"Hyvä; ""kevyt"" veto
+seuraavaksi 140"
+2026-12-10;2;Etureidet;CUT;84,5;Kelkan työntö;2;6;m;137,5;ei;Lisää painoa;"Hyvä; ""kevyt"" veto
+seuraavaksi 140"
+2026-12-10;2;Etureidet;CUT;84,5;'=Dippi;1;8;toistoa;0;kyllä;Ei arviota;
+
+w=900 downloads=true: day view button hidden, Kehitys shown export right edge 669 → gap 8 px → CUT starts 677
+file: treenit-2026-12-10.csv | BOM: true
+Päivämäärä;Päivä;Päivän nimi;Jakso;Kehonpaino kg;Liike;Sarja;Toistot / metrit;Yksikkö;Paino kg;Tehty;Arvio;Kommentti
+2026-12-08;1;Takaketju + työntö;CUT;84,5;Maastaveto;1;6;toistoa;137,5;kyllä;Lisää painoa;"Hyvä; ""kevyt"" veto
+seuraavaksi 140"
+2026-12-08;1;Takaketju + työntö;CUT;84,5;Maastaveto;2;6;toistoa;137,5;ei;Lisää painoa;"Hyvä; ""kevyt"" veto
+seuraavaksi 140"
+2026-12-08;1;Takaketju + työntö;CUT;84,5;'=Dippi;1;8;toistoa;0;kyllä;Ei arviota;
+2026-12-10;2;Etureidet;CUT;84,5;Kelkan työntö;1;6;m;137,5;kyllä;Lisää painoa;"Hyvä; ""kevyt"" veto
+seuraavaksi 140"
+2026-12-10;2;Etureidet;CUT;84,5;Kelkan työntö;2;6;m;137,5;ei;Lisää painoa;"Hyvä; ""kevyt"" veto
+seuraavaksi 140"
+2026-12-10;2;Etureidet;CUT;84,5;'=Dippi;1;8;toistoa;0;kyllä;Ei arviota;
+
+w=900 downloads=false: day view button hidden, Kehitys hidden 
+errors []
+
+=== tests/viimeinen-ruksi.test.js
+first set: timer on, save prompt closed
+second-to-last tick: timer on, save prompt closed
+tick that completes the day: timer off, save prompt open
+untick + re-tick (completes again): timer off, save prompt open
+errors []
