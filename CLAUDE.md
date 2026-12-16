@@ -28,6 +28,8 @@ Yhden tiedoston HTML-sovellus (`treenit.html`) salitreenien kirjaamiseen puhelim
   - Laitteen ensimmäisellä kirjautumisella tilin ohjelma voittaa aina (merkki `sali-syksy26-v1-sb-{uid}`).
   - Historia ja ohjelma haetaan uudelleen, kun sovellus palaa näkyviin.
   - Artifactissa (Claude-tili) Supabasea ei käytetä.
+  - Projekti: `https://rcqubbftoajrqzgndwap.supabase.co`, julkinen avain `sb_publishable_…` (`SB`-vakiossa). Salaista service_role- tai secret-avainta ei koskaan laiteta koodiin. Sähköpostin Magic Link -pohjassa pitää olla `{{ .Token }}`, jotta koodi tulee perille.
+  - Taulujen olemassaolon voi tarkistaa ilman kirjautumista: `GET {url}/rest/v1/workouts?select=id&limit=1` ja otsake `apikey`. Vastaus `PGRST205` tarkoittaa, että taulu puuttuu (SQL ajamatta). Oikeusvirhe tai `[]` tarkoittaa, että taulu on olemassa.
   - Testaus: `tests/supabase-mock.js` on selaimessa toimiva korvike. Tee testikopio, jossa `SB` on täytetty ja jsDelivr-osoite vaihdettu tiedostoon `./supabase-mock.js`, ja palvele se paikallisesti (JS:lle MIME `text/javascript`).
 - **Tallennetun treenin kentät:** `ts`, `date` (ISO), `day` (0–2), `dayName`, `phase`, `bw`, `bwCopied`, `savedAt`, `ex[{ id, n, ru, belt, st, c, sets[{ r, w, d }] }]`.
 

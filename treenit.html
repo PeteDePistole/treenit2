@@ -451,7 +451,7 @@ const hist = { mode:'local', ref:null, loading:false, note:'' };
 /* ---------- Supabase: used on GitHub Pages (no Claude account there) ----------
    Tables workouts(id, user_id, ts, data) and program(user_id, data, mtime), each row visible only to its owner (supabase/schema.sql).
    Sign-in with a 6-digit code from email, so it also works in an iPhone home-screen app, which does not share Safari's storage. */
-const SB = { url: '', key: '' }; // project URL and publishable (anon) key – safe to publish, row level security guards the data
+const SB = { url: 'https://rcqubbftoajrqzgndwap.supabase.co', key: 'sb_publishable_sXSuATMgGuotjv8x7gR9gQ_JTkmD_IC' }; // project URL and publishable (anon) key – safe to publish, row level security guards the data
 const inClaude = !!(window.claude && typeof window.claude.use === 'function');
 const SB_ON = !!(SB.url && SB.key) && !inClaude;
 const acc = { sb:null, email:'', user:null, step:'email', code:'', busy:false, msg:'' };
