@@ -21,6 +21,14 @@ Yhden tiedoston HTML-sovellus (`treenit.html`) salitreenien kirjaamiseen puhelim
 
 - **Ohjelmapohja** (päivät, liikkeet, sarjat, arviot, kommentit, jakso, avoin näkymä): selaimen localStorage, avain `sali-syksy26-v1`. Liikkeillä on pysyvät id:t (`d0e0` …).
 - **Treenihistoria:** Clauden tietokanta (`db`), dokumentti `data/users/{uid}/profile`, kokoelma `workouts`, järjestys `ts`. Jos tietokantaa ei saada, varana on localStorage `sali-syksy26-hist`, ja sen treenit siirretään tilille, kun tietokanta toimii.
+- **GitHub Pages ja Supabase:** kun sivulla ei ole `window.claude`a ja `SB`-vakiossa on projektin osoite ja julkinen (anon/publishable) avain, historia ja ohjelmapohja tallentuvat Supabaseen. Taulut ja oikeudet ovat tiedostossa `supabase/schema.sql`: `workouts(id, user_id, ts, data)` ja `program(user_id, data, mtime)`, ja jokainen näkee vain omat rivinsä. Kirjautuminen tapahtuu Kehitys-näkymässä sähköpostiin tulevalla 6-numeroisella koodilla (`signInWithOtp` + `verifyOtp`). Linkkiä ei käytetä, koska iPhonen kotinäytön sovellus ei jaa Safarin tallennustilaa. Kirjasto ladataan jsDelivristä (`@supabase/supabase-js@2`). Säännöt:
+  - Ennen kirjautumista selaimeen tallennetut treenit siirretään tilille kirjauduttaessa, paitsi ne, joiden päivämäärä ja päivä ovat jo tilillä.
+  - Ohjelmapohjan muokkaus päivittää `mtime`:n ja tallentuu tilille 1,5 s viiveellä. Uudempi `mtime` voittaa. Laitekohtaisia avoinna olevaa päivää ja näkymää ei synkronoida.
+  - Historiasta automaattisesti täytetyt pohjat (`save(true)`) eivät ole muokkauksia, joten ne eivät koskaan voita tilin versiota.
+  - Laitteen ensimmäisellä kirjautumisella tilin ohjelma voittaa aina (merkki `sali-syksy26-v1-sb-{uid}`).
+  - Historia ja ohjelma haetaan uudelleen, kun sovellus palaa näkyviin.
+  - Artifactissa (Claude-tili) Supabasea ei käytetä.
+  - Testaus: `tests/supabase-mock.js` on selaimessa toimiva korvike. Tee testikopio, jossa `SB` on täytetty ja jsDelivr-osoite vaihdettu tiedostoon `./supabase-mock.js`, ja palvele se paikallisesti (JS:lle MIME `text/javascript`).
 - **Tallennetun treenin kentät:** `ts`, `date` (ISO), `day` (0–2), `dayName`, `phase`, `bw`, `bwCopied`, `savedAt`, `ex[{ id, n, ru, belt, st, c, sets[{ r, w, d }] }]`.
 
 ## Toimintasäännöt (Peterin päättämät)

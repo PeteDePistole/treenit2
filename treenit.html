@@ -238,6 +238,15 @@ table.ht td.c{color:var(--muted);font-style:italic;overflow-wrap:anywhere}
 .empty{padding:28px 20px;border-radius:var(--r);border:1px dashed var(--line);text-align:center;color:var(--muted)}
 .empty b{display:block;color:var(--fg);font-size:16px;margin-bottom:4px}
 .warn{font-size:13px;color:var(--amber);margin:10px 0 0}
+.acc{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin:12px 0 4px;padding:14px;border-radius:var(--r);background:var(--coal-2);border:1px solid var(--line);font-size:13.5px;color:var(--muted)}
+.acc > span{flex:1;min-width:180px;align-self:center}
+.acc b{color:var(--fg)}
+.acc label{flex:1;min-width:200px;display:flex;flex-direction:column;gap:6px}
+.acc input{height:44px;background:var(--coal);color:var(--fg);border:1px solid var(--line);border-radius:12px;padding:0 12px;font:inherit;font-size:16px}
+.acc-b{height:44px;padding:0 16px;border-radius:12px;background:var(--teal);color:#0d1513;font-weight:700;border:0}
+.acc-b.ghost{background:transparent;color:var(--muted);border:1px solid var(--line)}
+.acc-b:disabled{opacity:.5}
+.acc-msg{flex-basis:100%;margin:0;font-size:12.5px;color:var(--amber)}
 .coach{margin-top:16px;padding:16px;border-radius:var(--r);position:relative;overflow:hidden;
   background:linear-gradient(135deg, rgba(164,135,255,.16), rgba(63,217,198,.10)), rgba(31,34,39,.72);
   border:1px solid rgba(164,135,255,.28);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
@@ -416,7 +425,19 @@ function load(){
 let state = load();
 let day = state.day ?? 0;
 let view = state.view === 'prog' ? 'prog' : 'day';
-function save(){ try{ state.day = day; state.view = view; localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){} }
+// The program without this device's own choices (open day and view); used to notice real edits and to sync it.
+const programBody = (s) => { const {day:_d, view:_v, mtime:_m, ...rest} = s; return JSON.stringify(rest); };
+let lastProgram = null;
+// quiet: an automatic change (templates filled from history) – it does not count as an edit, so it never wins over the account's copy.
+function save(quiet){
+  try{
+    state.day = day; state.view = view;
+    const body = programBody(state);
+    if(!quiet && lastProgram !== null && body !== lastProgram){ state.mtime = Date.now(); schedulePushProgram(); }
+    lastProgram = body;
+    localStorage.setItem(KEY, JSON.stringify(state));
+  }catch(e){}
+}
 save(); // keep exercise ids stable from the first visit
 let editE = null; // index of the card in edit mode
 let dl = null; // the downloads capability (export button), when this view can save files
@@ -427,7 +448,99 @@ function saveLocalHist(h){ try{ localStorage.setItem(HKEY, JSON.stringify(h)); }
 let history = loadLocalHist();
 const hist = { mode:'local', ref:null, loading:false, note:'' };
 
+/* ---------- Supabase: used on GitHub Pages (no Claude account there) ----------
+   Tables workouts(id, user_id, ts, data) and program(user_id, data, mtime), each row visible only to its owner (supabase/schema.sql).
+   Sign-in with a 6-digit code from email, so it also works in an iPhone home-screen app, which does not share Safari's storage. */
+const SB = { url: '', key: '' }; // project URL and publishable (anon) key – safe to publish, row level security guards the data
+const inClaude = !!(window.claude && typeof window.claude.use === 'function');
+const SB_ON = !!(SB.url && SB.key) && !inClaude;
+const acc = { sb:null, email:'', user:null, step:'email', code:'', busy:false, msg:'' };
+let pushT = null;
+function schedulePushProgram(){
+  if(!acc.sb || !acc.user) return;
+  clearTimeout(pushT); pushT = setTimeout(pushProgram, 1500);
+}
+async function pushProgram(){
+  if(!acc.sb || !acc.user) return;
+  const {day:_d, view:_v, ...data} = state;
+  const { error } = await acc.sb.from('program').upsert({ user_id: acc.user.id, data, mtime: state.mtime || 0 });
+  if(error) hist.note = 'Ohjelman tallennus tilille epäonnistui: ' + error.message;
+}
+async function pullProgram(){
+  const { data, error } = await acc.sb.from('program').select('data, mtime').maybeSingle();
+  if(error) return;
+  // First sign-in on this device: the account's program wins, whatever this device had.
+  const seenKey = KEY + '-sb-' + acc.user.id;
+  const firstHere = !localStorage.getItem(seenKey);
+  if(data && (firstHere || (data.mtime || 0) > (state.mtime || 0))){
+    // Take the account's program, keep this device's open day and view.
+    const s = migrate(Object.assign({}, data.data, { mtime: data.mtime }));
+    state = s; lastProgram = programBody(state);
+    if(day >= state.days.length) day = 0;
+    syncFromHistory(); save(true); renderPhase(); renderAll();
+  } else if(!data || (state.mtime || 0) > (data.mtime || 0)){
+    if(!state.mtime) state.mtime = Date.now();
+    await pushProgram();
+  }
+  try{ localStorage.setItem(seenKey, '1'); }catch(e){}
+}
+async function pullHistory(){
+  const { data, error } = await acc.sb.from('workouts').select('id, data').order('ts', { ascending: true });
+  if(error){ hist.note = 'Historian haku epäonnistui: ' + error.message; hist.loading = false; renderAfterHist(); return false; }
+  history = data.map(r => Object.assign({}, r.data, { id: r.id }));
+  hist.loading = false; hist.note = ''; renderAfterHist();
+  return true;
+}
+async function sbSignedIn(user){
+  acc.user = user; acc.email = user.email || acc.email; acc.step = 'in'; acc.msg = '';
+  hist.mode = 'cloud'; hist.loading = true; renderAfterHist();
+  if(!(await pullHistory())) return;
+  // Move workouts saved earlier in this browser to the account (skip ones already there).
+  const have = new Set(history.map(h => h.date + '|' + h.day));
+  let local = loadLocalHist(), moved = 0;
+  while(local.length){
+    const {id, ...body} = local[0];
+    if(!have.has(body.date + '|' + body.day)){
+      const { error } = await acc.sb.from('workouts').insert({ ts: body.ts || 0, data: body });
+      if(error) break; moved++;
+    }
+    local = local.slice(1); saveLocalHist(local);
+  }
+  if(moved) await pullHistory();
+  await pullProgram();
+}
+async function initSupabase(){
+  try{
+    const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+    acc.sb = createClient(SB.url, SB.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+  }catch(e){ hist.note = 'Tilipalveluun ei saatu yhteyttä. Treenit tallentuvat tähän selaimeen.'; renderAfterHist(); return; }
+  const { data } = await acc.sb.auth.getSession();
+  if(data && data.session) await sbSignedIn(data.session.user);
+  else { acc.step = 'email'; if(view === 'prog') renderProgress(); }
+  acc.sb.auth.onAuthStateChange((ev, session) => {
+    if(ev === 'SIGNED_OUT'){ acc.user = null; acc.step = 'email'; hist.mode = 'local'; history = loadLocalHist(); renderAfterHist(); }
+  });
+}
+// Refresh from the account when the app comes back to the screen (another device may have saved meanwhile).
+document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState === 'visible' && acc.sb && acc.user){ pullHistory().then(ok => { if(ok) pullProgram(); }); }
+});
+function accountHTML(){
+  if(!SB_ON) return '';
+  const m = acc.msg ? `<p class="acc-msg">${esc(acc.msg)}</p>` : '';
+  if(acc.step === 'in') return `<div class="acc"><span>Kirjautunut: <b>${esc(acc.email)}</b></span>
+    <button type="button" class="acc-b ghost" data-acc="out">Kirjaudu ulos</button></div>`;
+  if(acc.step === 'code') return `<form class="acc" data-acc-form="code"><label>Syötä sähköpostiin tullut koodi
+    <input id="accCode" inputmode="numeric" autocomplete="one-time-code" maxlength="10" value="${esc(acc.code)}" placeholder="123456"></label>
+    <button type="submit" class="acc-b" ${acc.busy?'disabled':''}>Kirjaudu</button>
+    <button type="button" class="acc-b ghost" data-acc="back">Vaihda osoite</button>${m}</form>`;
+  return `<form class="acc" data-acc-form="email"><label>Kirjaudu, niin treenit ja ohjelma säilyvät kaikilla laitteillasi
+    <input id="accEmail" type="email" autocomplete="email" value="${esc(acc.email)}" placeholder="sähköposti"></label>
+    <button type="submit" class="acc-b" ${acc.busy?'disabled':''}>Lähetä koodi</button>${m}</form>`;
+}
+
 async function initRemote(){
+  if(SB_ON){ initSupabase(); return; }
   if(!window.claude || typeof window.claude.use !== 'function') return;
   let db, user;
   try{ [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]); }catch(e){ return; }
@@ -455,14 +568,23 @@ async function initRemote(){
 }
 
 async function addWorkout(doc){
-  if(hist.mode === 'cloud' && hist.ref){
+  if(hist.mode === 'cloud' && acc.sb && acc.user){
+    const { error } = await acc.sb.from('workouts').insert({ ts: doc.ts || 0, data: doc });
+    if(error) throw error;
+    await pullHistory();
+  } else if(hist.mode === 'cloud' && hist.ref){
     await hist.ref.add(doc);
   } else {
     const h = loadLocalHist(); h.push(Object.assign({id:'l' + Date.now()}, doc)); saveLocalHist(h); history = h;
   }
 }
 async function deleteWorkout(id){
-  if(hist.mode === 'cloud' && hist.ref){ await hist.ref.doc(id).delete(); }
+  if(hist.mode === 'cloud' && acc.sb && acc.user){
+    const { error } = await acc.sb.from('workouts').delete().eq('id', id);
+    if(error) throw error;
+    await pullHistory();
+  }
+  else if(hist.mode === 'cloud' && hist.ref){ await hist.ref.doc(id).delete(); }
   else { history = loadLocalHist().filter(h => h.id !== id); saveLocalHist(history); }
 }
 
@@ -545,7 +667,7 @@ function syncFromHistory(){
     });
     d.src = key; d.srcSt = key; d.srcC = key; changed = true;
   });
-  if(changed) save();
+  if(changed) save(true);
   return changed;
 }
 
@@ -717,7 +839,7 @@ function renderProgress(){
     : 'Tallennettu vain tähän selaimeen';
   const head = `<div class="prog-head"><h2>Kehitys</h2>
     <span class="store ${hist.mode==='cloud'?'cloud':''}"><i></i>${storeTxt}</span></div>
-    ${hist.note ? `<p class="warn">${esc(hist.note)}</p>` : ''}`;
+    ${hist.note ? `<p class="warn">${esc(hist.note)}</p>` : ''}${accountHTML()}`;
 
   if(!history.length){
     el.innerHTML = head + `<div class="empty"><b>Ei vielä tallennettuja treenejä</b>
@@ -898,6 +1020,33 @@ $('progView').addEventListener('submit', ev => {
   ev.preventDefault();
   const q = coach.q.trim(); if(!q) return;
   coach.q = ''; askCoach(q);
+});
+/* Account (Supabase) events: email → 6-digit code → signed in */
+$('progView').addEventListener('input', ev => {
+  if(ev.target.id === 'accEmail') acc.email = ev.target.value;
+  if(ev.target.id === 'accCode') acc.code = ev.target.value;
+});
+$('progView').addEventListener('submit', async ev => {
+  const f = ev.target.dataset.accForm; if(!f || !acc.sb) return;
+  ev.preventDefault();
+  acc.busy = true; acc.msg = ''; renderProgress();
+  if(f === 'email'){
+    const email = acc.email.trim();
+    const { error } = email ? await acc.sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } }) : { error: { message: 'Anna sähköpostiosoite.' } };
+    if(error) acc.msg = 'Koodin lähetys epäonnistui: ' + error.message;
+    else { acc.step = 'code'; acc.code = ''; acc.msg = 'Koodi lähetetty osoitteeseen ' + email + '.'; }
+  } else {
+    const { data, error } = await acc.sb.auth.verifyOtp({ email: acc.email.trim(), token: acc.code.replace(/\s/g, ''), type: 'email' });
+    if(error) acc.msg = 'Koodi ei kelpaa: ' + error.message;
+    else { acc.busy = false; await sbSignedIn(data.user); toast('Kirjauduttu. Treenit tallentuvat tilillesi.'); return; }
+  }
+  acc.busy = false; renderProgress();
+  const inp = $(acc.step === 'code' ? 'accCode' : 'accEmail'); if(inp) inp.focus();
+});
+$('progView').addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-acc]'); if(!b || !acc.sb) return;
+  if(b.dataset.acc === 'back'){ acc.step = 'email'; acc.msg = ''; renderProgress(); }
+  if(b.dataset.acc === 'out'){ await acc.sb.auth.signOut(); acc.user = null; acc.step = 'email'; hist.mode = 'local'; history = loadLocalHist(); renderAfterHist(); }
 });
 (async () => {
   let s = null;
