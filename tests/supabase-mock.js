@@ -29,6 +29,22 @@ export function createClient(){
     from: (t) => new Q(t),
     auth: {
       getSession: async () => { const s = localStorage.getItem('MOCKSESSION'); return { data: { session: s ? JSON.parse(s) : null } }; },
+      // Email + password. MOCKCONFIRM=1 makes sign-up wait for an email confirmation (no session), like Supabase's default.
+      signUp: async ({ email, password }) => {
+        const d = db(); d.users = d.users || {};
+        if(d.users[email]) return { data: {}, error: { message: 'User already registered' } };
+        if(String(password).length < 6) return { data: {}, error: { message: 'Password should be at least 6 characters.' } };
+        const confirm = localStorage.getItem('MOCKCONFIRM') === '1';
+        d.users[email] = { password, confirmed: !confirm }; put(d);
+        if(confirm) return { data: { user: { id: UID, email }, session: null }, error: null };
+        const s = { user: { id: UID, email } }; localStorage.setItem('MOCKSESSION', JSON.stringify(s)); return { data: { user: s.user, session: s }, error: null };
+      },
+      signInWithPassword: async ({ email, password }) => {
+        const u = (db().users || {})[email];
+        if(!u || u.password !== password) return { data: {}, error: { message: 'Invalid login credentials' } };
+        if(!u.confirmed) return { data: {}, error: { message: 'Email not confirmed' } };
+        const s = { user: { id: UID, email } }; localStorage.setItem('MOCKSESSION', JSON.stringify(s)); return { data: { user: s.user, session: s }, error: null };
+      },
       signInWithOtp: async ({ email }) => { const d = db(); d.sent[email] = '123456'; put(d); return { error: null }; },
       verifyOtp: async ({ email, token }) => {
         if(db().sent[email] !== token) return { data: null, error: { message: 'Token has expired or is invalid' } };

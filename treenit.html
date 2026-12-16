@@ -241,7 +241,8 @@ table.ht td.c{color:var(--muted);font-style:italic;overflow-wrap:anywhere}
 .acc{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin:12px 0 4px;padding:14px;border-radius:var(--r);background:var(--coal-2);border:1px solid var(--line);font-size:13.5px;color:var(--muted)}
 .acc > span{flex:1;min-width:180px;align-self:center}
 .acc b{color:var(--fg)}
-.acc label{flex:1;min-width:200px;display:flex;flex-direction:column;gap:6px}
+.acc label{flex:1;min-width:180px;display:flex;flex-direction:column;gap:6px}
+.acc-t{flex-basis:100%;margin:0}
 .acc input{height:44px;background:var(--coal);color:var(--fg);border:1px solid var(--line);border-radius:12px;padding:0 12px;font:inherit;font-size:16px}
 .acc-b{height:44px;padding:0 16px;border-radius:12px;background:var(--teal);color:#0d1513;font-weight:700;border:0}
 .acc-b.ghost{background:transparent;color:var(--muted);border:1px solid var(--line)}
@@ -450,11 +451,13 @@ const hist = { mode:'local', ref:null, loading:false, note:'' };
 
 /* ---------- Supabase: used on GitHub Pages (no Claude account there) ----------
    Tables workouts(id, user_id, ts, data) and program(user_id, data, mtime), each row visible only to its owner (supabase/schema.sql).
-   Sign-in with a 6-digit code from email, so it also works in an iPhone home-screen app, which does not share Safari's storage. */
+   Sign-in with email + password, so it also works in an iPhone home-screen app, which does not share Safari's storage
+   (an emailed link would open in Safari; a code would need a custom SMTP server to edit Supabase's email template). */
 const SB = { url: 'https://rcqubbftoajrqzgndwap.supabase.co', key: 'sb_publishable_sXSuATMgGuotjv8x7gR9gQ_JTkmD_IC' }; // project URL and publishable (anon) key – safe to publish, row level security guards the data
 const inClaude = !!(window.claude && typeof window.claude.use === 'function');
 const SB_ON = !!(SB.url && SB.key) && !inClaude;
-const acc = { sb:null, email:'', user:null, step:'email', code:'', busy:false, msg:'' };
+const acc = { sb:null, email:'', pw:'', user:null, step:'email', busy:false, msg:'' };
+const PAGES_URL = 'https://petedepistole.github.io/treenit2/treenit.html';
 let pushT = null;
 function schedulePushProgram(){
   if(!acc.sb || !acc.user) return;
@@ -512,7 +515,7 @@ async function sbSignedIn(user){
 async function initSupabase(){
   try{
     const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
-    acc.sb = createClient(SB.url, SB.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+    acc.sb = createClient(SB.url, SB.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
   }catch(e){ hist.note = 'Tilipalveluun ei saatu yhteyttä. Treenit tallentuvat tähän selaimeen.'; renderAfterHist(); return; }
   const { data } = await acc.sb.auth.getSession();
   if(data && data.session) await sbSignedIn(data.session.user);
@@ -530,13 +533,12 @@ function accountHTML(){
   const m = acc.msg ? `<p class="acc-msg">${esc(acc.msg)}</p>` : '';
   if(acc.step === 'in') return `<div class="acc"><span>Kirjautunut: <b>${esc(acc.email)}</b></span>
     <button type="button" class="acc-b ghost" data-acc="out">Kirjaudu ulos</button></div>`;
-  if(acc.step === 'code') return `<form class="acc" data-acc-form="code"><label>Syötä sähköpostiin tullut koodi
-    <input id="accCode" inputmode="numeric" autocomplete="one-time-code" maxlength="10" value="${esc(acc.code)}" placeholder="123456"></label>
-    <button type="submit" class="acc-b" ${acc.busy?'disabled':''}>Kirjaudu</button>
-    <button type="button" class="acc-b ghost" data-acc="back">Vaihda osoite</button>${m}</form>`;
-  return `<form class="acc" data-acc-form="email"><label>Kirjaudu, niin treenit ja ohjelma säilyvät kaikilla laitteillasi
-    <input id="accEmail" type="email" autocomplete="email" value="${esc(acc.email)}" placeholder="sähköposti"></label>
-    <button type="submit" class="acc-b" ${acc.busy?'disabled':''}>Lähetä koodi</button>${m}</form>`;
+  const dis = acc.busy ? 'disabled' : '';
+  return `<form class="acc" data-acc-form="pw"><p class="acc-t">Kirjaudu, niin treenit ja ohjelma säilyvät kaikilla laitteillasi</p>
+    <label>Sähköposti<input id="accEmail" type="email" autocomplete="username" value="${esc(acc.email)}"></label>
+    <label>Salasana<input id="accPw" type="password" autocomplete="current-password" minlength="6" value="${esc(acc.pw)}"></label>
+    <button type="submit" class="acc-b" data-mode="in" ${dis}>Kirjaudu</button>
+    <button type="submit" class="acc-b ghost" data-mode="new" ${dis}>Luo tunnus</button>${m}</form>`;
 }
 
 async function initRemote(){
@@ -1021,31 +1023,43 @@ $('progView').addEventListener('submit', ev => {
   const q = coach.q.trim(); if(!q) return;
   coach.q = ''; askCoach(q);
 });
-/* Account (Supabase) events: email → 6-digit code → signed in */
+/* Account (Supabase) events: email + password → signed in; "Luo tunnus" creates the account */
 $('progView').addEventListener('input', ev => {
   if(ev.target.id === 'accEmail') acc.email = ev.target.value;
-  if(ev.target.id === 'accCode') acc.code = ev.target.value;
+  if(ev.target.id === 'accPw') acc.pw = ev.target.value;
 });
+function accError(e){
+  const m = (e && e.message) || '';
+  if(/invalid login credentials/i.test(m)) return 'Väärä sähköposti tai salasana.';
+  if(/email not confirmed/i.test(m)) return 'Vahvista ensin tunnus sähköpostiin tulleella linkillä ja kirjaudu sitten.';
+  if(/already registered|already exists/i.test(m)) return 'Tällä osoitteella on jo tunnus. Kirjaudu.';
+  if(/password should be at least|weak password/i.test(m)) return 'Salasanassa pitää olla vähintään 6 merkkiä.';
+  if(/rate limit|too many/i.test(m)) return 'Liian monta yritystä. Odota hetki ja yritä uudelleen.';
+  if(/sign ?ups? not allowed|signups not allowed/i.test(m)) return 'Uusien tunnusten luonti on suljettu.';
+  return m || 'Tuntematon virhe.';
+}
 $('progView').addEventListener('submit', async ev => {
-  const f = ev.target.dataset.accForm; if(!f || !acc.sb) return;
+  if(ev.target.dataset.accForm !== 'pw' || !acc.sb) return;
   ev.preventDefault();
+  const mode = (ev.submitter && ev.submitter.dataset.mode) || 'in';
+  const email = acc.email.trim(), password = acc.pw;
+  if(!email || !password){ acc.msg = 'Anna sähköposti ja salasana.'; renderProgress(); return; }
   acc.busy = true; acc.msg = ''; renderProgress();
-  if(f === 'email'){
-    const email = acc.email.trim();
-    const { error } = email ? await acc.sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } }) : { error: { message: 'Anna sähköpostiosoite.' } };
-    if(error) acc.msg = 'Koodin lähetys epäonnistui: ' + error.message;
-    else { acc.step = 'code'; acc.code = ''; acc.msg = 'Koodi lähetetty osoitteeseen ' + email + '.'; }
-  } else {
-    const { data, error } = await acc.sb.auth.verifyOtp({ email: acc.email.trim(), token: acc.code.replace(/\s/g, ''), type: 'email' });
-    if(error) acc.msg = 'Koodi ei kelpaa: ' + error.message;
-    else { acc.busy = false; await sbSignedIn(data.user); toast('Kirjauduttu. Treenit tallentuvat tilillesi.'); return; }
+  if(mode === 'new'){
+    const { data, error } = await acc.sb.auth.signUp({ email, password, options: { emailRedirectTo: PAGES_URL } });
+    acc.busy = false;
+    if(error){ acc.msg = accError(error); renderProgress(); return; }
+    if(data.session){ acc.pw = ''; await sbSignedIn(data.user); toast('Tunnus luotu. Treenit tallentuvat tilillesi.'); return; }
+    acc.msg = 'Tunnus luotu. Vahvista se sähköpostiin tulleella linkillä ja kirjaudu sitten tähän samalla salasanalla.';
+    renderProgress(); return;
   }
-  acc.busy = false; renderProgress();
-  const inp = $(acc.step === 'code' ? 'accCode' : 'accEmail'); if(inp) inp.focus();
+  const { data, error } = await acc.sb.auth.signInWithPassword({ email, password });
+  acc.busy = false;
+  if(error){ acc.msg = accError(error); renderProgress(); const p = $('accPw'); if(p) p.focus(); return; }
+  acc.pw = ''; await sbSignedIn(data.user); toast('Kirjauduttu. Treenit tallentuvat tilillesi.');
 });
 $('progView').addEventListener('click', async ev => {
   const b = ev.target.closest('[data-acc]'); if(!b || !acc.sb) return;
-  if(b.dataset.acc === 'back'){ acc.step = 'email'; acc.msg = ''; renderProgress(); }
   if(b.dataset.acc === 'out'){ await acc.sb.auth.signOut(); acc.user = null; acc.step = 'email'; hist.mode = 'local'; history = loadLocalHist(); renderAfterHist(); }
 });
 (async () => {
