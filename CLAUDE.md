@@ -27,6 +27,7 @@ Yhden tiedoston HTML-sovellus (`treenit.html`) salitreenien kirjaamiseen puhelim
   - Historiasta automaattisesti täytetyt pohjat (`save(true)`) eivät ole muokkauksia, joten ne eivät koskaan voita tilin versiota.
   - Laitteen ensimmäisellä kirjautumisella tilin ohjelma voittaa aina (merkki `sali-syksy26-v1-sb-{uid}`).
   - Historia ja ohjelma haetaan uudelleen, kun sovellus palaa näkyviin.
+  - Kirjautumaton käyttäjä näkee päivänäkymän yläosassa kehotteen "Kirjaudu, niin treenit ja ohjelma säilyvät kaikilla laitteillasi" (`#accBar`). Sen Kirjaudu-painike avaa Kehitys-näkymän kirjautumislomakkeen. Kehote piiloutuu, kun käyttäjä on kirjautunut.
   - Artifactissa (Claude-tili) Supabasea ei käytetä.
   - Projekti: `https://rcqubbftoajrqzgndwap.supabase.co`, julkinen avain `sb_publishable_…` (`SB`-vakiossa). Salaista service_role- tai secret-avainta ei koskaan laiteta koodiin. Supabasen Authentication → URL Configuration → Site URL kannattaa asettaa Pages-osoitteeseen, jotta vahvistuslinkki ohjaa sovellukseen.
   - Taulujen olemassaolon voi tarkistaa ilman kirjautumista: `GET {url}/rest/v1/workouts?select=id&limit=1` ja otsake `apikey`. Vastaus `PGRST205` tarkoittaa, että taulu puuttuu (SQL ajamatta). Oikeusvirhe tai `[]` tarkoittaa, että taulu on olemassa.
