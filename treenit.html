@@ -1399,8 +1399,18 @@ $('grid').addEventListener('focusin', ev => { if(ev.target.matches('input')) ev.
 document.addEventListener('touchmove', ev => { if(ev.touches.length > 1) ev.preventDefault(); }, { passive:false });
 
 /* Bear gives a thumbs up (restarts the animation if it is already running) */
+/* The bubble's line changes in turn on every cheer (order kept across visits) */
+const CHEERS = ['Let’s go buddy!', 'Touchdown!', 'Way to go, dude!', 'Pumpin’ that iron!'];
+function nextCheer(){
+  let i = 0;
+  try { i = (parseInt(localStorage.getItem('sali-syksy26-cheer'), 10) + 1) || 0; } catch(e){ i = (cheer.i ?? -1) + 1; }
+  i = i % CHEERS.length; cheer.i = i;
+  try { localStorage.setItem('sali-syksy26-cheer', String(i)); } catch(e){}
+  return CHEERS[i];
+}
 function cheer(){
   const w = $('logoWrap'); if(!w) return;
+  const b = w.querySelector('.bubble'); if(b) b.textContent = nextCheer();
   w.classList.remove('cheer'); void w.offsetWidth; w.classList.add('cheer');
   clearTimeout(cheer.t); cheer.t = setTimeout(() => w.classList.remove('cheer'), 3200);
 }
