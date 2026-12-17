@@ -61,22 +61,22 @@ header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;padding-bl
 .logo{width:clamp(36px,5.4vw,46px);height:auto;aspect-ratio:1;flex:none;display:block;filter:drop-shadow(0 4px 10px rgba(0,0,0,.45))}
 /* Thumbs-up when the day's last set is ticked */
 .logo-wrap{position:relative;flex:none;display:block}
-/* The bear's arm turns like a clock hand from 9 to 12 around its shoulder (bottom of the svg) */
-.paw{position:absolute;left:-6%;bottom:3%;width:40%;height:auto;opacity:0;transform:rotate(-90deg);
-  transform-origin:50% 96%;pointer-events:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}
+/* The bear's arm rises straight up in front of its chest, coming slightly towards the viewer */
+.paw{position:absolute;left:30%;bottom:-30%;width:40%;height:auto;opacity:0;transform:translateY(55%) scale(.8);
+  transform-origin:50% 100%;pointer-events:none;filter:drop-shadow(0 3px 4px rgba(0,0,0,.5))}
 .logo-wrap.cheer .logo{transform-origin:50% 95%;animation:bearCheer 3s ease-in-out}
 .logo-wrap.cheer .paw{animation:pawUp 3s linear forwards}
-@keyframes bearCheer{0%{transform:none}10%{transform:rotate(-2deg)}28%{transform:rotate(-6deg) translateX(-1px)}
-  36%{transform:rotate(-5deg) translateY(1.5px)}44%{transform:rotate(-6deg) translateY(0)}52%{transform:rotate(-5deg) translateY(1px)}
-  60%,80%{transform:rotate(-5deg)}100%{transform:none}}
+@keyframes bearCheer{0%{transform:none}12%{transform:scale(1.02)}28%{transform:scale(1.04) translateY(-1px)}
+  36%{transform:scale(1.04) translateY(1.5px)}44%{transform:scale(1.04) translateY(0)}52%{transform:scale(1.04) translateY(1px)}
+  60%,80%{transform:scale(1.03)}100%{transform:none}}
 @keyframes pawUp{
-  0%{opacity:0;transform:rotate(-90deg);animation-timing-function:ease-out}
-  5%{opacity:1;transform:rotate(-88deg);animation-timing-function:cubic-bezier(.45,0,.3,1)}
-  27%{transform:rotate(7deg);animation-timing-function:ease-in-out}
-  34%{transform:rotate(-3deg)}40%{transform:rotate(1deg)}
-  46%{transform:rotate(0) translateY(-5%)}52%{transform:rotate(0) translateY(0)}58%{transform:rotate(0) translateY(-4%)}
-  64%,80%{opacity:1;transform:rotate(0) translateY(0);animation-timing-function:cubic-bezier(.5,0,.7,.4)}
-  97%{opacity:1;transform:rotate(-88deg)}100%{opacity:0;transform:rotate(-90deg)}}
+  0%{opacity:0;transform:translateY(55%) scale(.8);animation-timing-function:ease-out}
+  6%{opacity:1;transform:translateY(48%) scale(.84);animation-timing-function:cubic-bezier(.3,0,.25,1)}
+  26%{transform:translateY(-8%) scale(1.06);animation-timing-function:ease-in-out}
+  33%{transform:translateY(2%) scale(.99)}39%{transform:translateY(0) scale(1)}
+  46%{transform:translateY(-6%) scale(1.02)}52%{transform:translateY(0) scale(1)}58%{transform:translateY(-5%) scale(1.02)}
+  64%,80%{opacity:1;transform:translateY(0) scale(1);animation-timing-function:cubic-bezier(.5,0,.7,.4)}
+  96%{opacity:1;transform:translateY(48%) scale(.84)}100%{opacity:0;transform:translateY(55%) scale(.8)}}
 /* Comic speech bubble, pops up when the thumb reaches 12 */
 .bubble{position:absolute;left:84%;top:-3px;z-index:5;white-space:nowrap;pointer-events:none;
   font-family:var(--f-display);font-weight:700;font-size:11px;line-height:1;letter-spacing:.01em;
