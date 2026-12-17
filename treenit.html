@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="fi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
+<!DOCTYPE html><html lang="fi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <title>Treenit</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="theme-color" content="#17191d">
@@ -25,6 +25,9 @@
 }
 *{box-sizing:border-box}
 html,body{background:var(--coal);color:var(--fg)}
+/* No zooming: no double-tap zoom (pinch is blocked in the viewport meta and with gesture events) */
+html,body,button,input,textarea,select,label{touch-action:manipulation}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{font-family:var(--f-body);font-size:15px;line-height:1.45;-webkit-tap-highlight-color:transparent;
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
   padding-bottom:124px;
@@ -1390,6 +1393,10 @@ $('addEx').addEventListener('click', () => {
   save(); renderGrid(); renderDays(); renderSummary(); focusName(editE);
 });
 $('grid').addEventListener('focusin', ev => { if(ev.target.matches('input')) ev.target.select(); });
+
+/* No zooming. iOS Safari ignores user-scalable=no, so pinch gestures and multi-touch moves are cancelled here. */
+['gesturestart','gesturechange','gestureend'].forEach(t => document.addEventListener(t, ev => ev.preventDefault(), { passive:false }));
+document.addEventListener('touchmove', ev => { if(ev.touches.length > 1) ev.preventDefault(); }, { passive:false });
 
 /* Bear gives a thumbs up (restarts the animation if it is already running) */
 function cheer(){
