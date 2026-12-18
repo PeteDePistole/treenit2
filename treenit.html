@@ -1100,6 +1100,7 @@ async function loadLocalCoach(){
     coach.err = /quota|storage|space/i.test(m) ? 'Selaimen tallennustila ei riitä mallille.'
       : /memory|device.*lost|allocation/i.test(m) ? 'Puhelimen muisti ei riittänyt mallille. Sulje muita sovelluksia ja yritä uudelleen.'
       : 'Mallin lataus epäonnistui. Tarkista verkkoyhteys ja yritä uudelleen.';
+    coach.err += ` (${`${(e && e.name) || 'Error'}: ${m || String(e)}`.slice(0, 220)})`;
   }
   if(view === 'prog') renderProgress();
   return L.state === 'ready';
@@ -1135,8 +1136,10 @@ async function askCoach(mode){
     }catch(e){
       console.warn('Local coach failed', e);
       const m = String(e && e.message || '');
-      if(/context|too long|exceed/i.test(m)) coach.err = 'Treenidataa oli liikaa mallille. Kysy lyhyemmin tai yritä uudelleen.';
-      else { coach.err = 'Valmentaja ei pystynyt vastaamaan. Yritä uudelleen.'; coach.engine = null; coach.local.state = 'cached'; }
+      // Show the technical reason too, so a failure on the phone can be diagnosed from a screenshot
+      const why = `${(e && e.name) || 'Error'}: ${m || String(e)}`.slice(0, 220);
+      if(/context|too long|exceed/i.test(m)) coach.err = `Treenidataa oli liikaa mallille. (${why})`;
+      else { coach.err = `Valmentaja ei pystynyt vastaamaan. Yritä uudelleen. (${why}; malli ${coach.model})`; coach.engine = null; coach.local.state = 'cached'; }
     }
     coach.busy = false; coach.ctl = null;
     if(view === 'prog') renderProgress();
