@@ -10,6 +10,7 @@ export async function CreateMLCEngine(model, cfg){
   let stop = false;
   return {
     async resetChat(){},
+    async unload(){ window.__unloaded = (window.__unloaded || 0) + 1; },
     interruptGenerate(){ stop = true; },
     chat: { completions: { async create({ messages }){
       window.__lastPrompt = messages[0].content;

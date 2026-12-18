@@ -971,7 +971,8 @@ const coach = { avail: null, sample: null, busy: false, text: '', err: '', q: ''
 /* Outside Claude (GitHub Pages) the coach runs a free open model in the browser with WebLLM (WebGPU).
    The model is downloaded once on request and kept in the browser's cache; nothing leaves the device. */
 const LOCAL_LLM = {
-  url: 'https://esm.run/@mlc-ai/web-llm@0.2',
+  // Pinned: from 0.2.80 on, the new TVM-FFI runtime fails on iPhone Safari with "Object has already been disposed"
+  url: 'https://esm.run/@mlc-ai/web-llm@0.2.79',
   model: 'gemma-2-2b-it-q4f16_1-MLC',      // needs the WebGPU shader-f16 feature
   model32: 'gemma-2-2b-it-q4f32_1-MLC',    // fallback without shader-f16
   size: 'noin 1,5 Gt',
@@ -1122,7 +1123,7 @@ async function askCoach(mode){
     const eng = coach.engine;
     coach.ctl.signal.addEventListener('abort', () => { try{ eng.interruptGenerate(); }catch(e){} });
     try{
-      await eng.resetChat();
+      // No explicit resetChat(): the completions API starts a fresh conversation itself when the messages differ
       const chunks = await eng.chat.completions.create({ messages: [{ role: 'user', content: prompt }], stream: true, temperature: 0.6, max_tokens: 450 });
       let t = '';
       for await (const ch of chunks){
@@ -1139,7 +1140,12 @@ async function askCoach(mode){
       // Show the technical reason too, so a failure on the phone can be diagnosed from a screenshot
       const why = `${(e && e.name) || 'Error'}: ${m || String(e)}`.slice(0, 220);
       if(/context|too long|exceed/i.test(m)) coach.err = `Treenidataa oli liikaa mallille. (${why})`;
-      else { coach.err = `Valmentaja ei pystynyt vastaamaan. Yritä uudelleen. (${why}; malli ${coach.model})`; coach.engine = null; coach.local.state = 'cached'; }
+      else {
+        coach.err = `Valmentaja ei pystynyt vastaamaan. Yritä uudelleen. (${why}; malli ${coach.model})`;
+        // Free the broken engine's GPU memory before the next try loads a fresh one
+        try{ await eng.unload(); }catch(_){}
+        coach.engine = null; coach.local.state = 'cached';
+      }
     }
     coach.busy = false; coach.ctl = null;
     if(view === 'prog') renderProgress();
