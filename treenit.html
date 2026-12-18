@@ -311,9 +311,6 @@ table.ht td.c{color:var(--muted);font-style:italic;overflow-wrap:anywhere}
 .coach-out.wait{color:var(--muted);font-style:italic}
 .coach-err{margin:10px 0 0;font-size:13px;color:#ff6b78}
 .coach-note{margin:12px 0 0;font-size:13px;line-height:1.5;color:var(--muted)}
-.coach-load{margin-top:14px;display:grid;gap:6px;font-size:13px;color:var(--muted)}
-.coach-bar{height:8px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}
-.coach-bar i{display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,var(--teal),var(--violet));transition:width .3s}
 .coach-stop{margin-top:8px;background:none;border:0;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;text-decoration:underline}
 
 /* Rest timer + toast */
@@ -967,61 +964,27 @@ function renderProgress(){
 }
 
 /* ---------- AI coach ---------- */
-const coach = { avail: null, sample: null, busy: false, text: '', err: '', q: '', ctl: null, local: null, engine: null, model: '' };
-/* Outside Claude (GitHub Pages) the coach runs a free open model in the browser with WebLLM (WebGPU).
-   The model is downloaded once on request and kept in the browser's cache; nothing leaves the device. */
-const LOCAL_LLM = {
-  // Pinned: from 0.2.80 on, the new TVM-FFI runtime fails on iPhone Safari with "Object has already been disposed"
-  url: 'https://esm.run/@mlc-ai/web-llm@0.2.79',
-  // Lightest-first is too weak, heaviest crashes iPhone Safari (Gemma 2 2B, 1.9 GB GPU memory, killed the page).
-  // Start from the first; if the page dies while the model runs, the next visit steps down one level.
-  levels: [
-    { f16: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC', size: 'noin 1 Gt' },   // ~1.6 GB GPU memory
-    { f16: 'Llama-3.2-1B-Instruct-q4f16_1-MLC', f32: 'Llama-3.2-1B-Instruct-q4f32_1-MLC', size: 'noin 0,7 Gt' }  // ~0.9 GB GPU memory
-  ],
-  old: ['gemma-2-2b-it-q4f16_1-MLC', 'gemma-2-2b-it-q4f32_1-MLC'],  // earlier models whose cache is freed
-  ctx: 4096,                                // the models' 4k-token context (KV cache is small for these models)
-  workouts: 3                               // Finnish takes many tokens, so send only the latest workouts
-};
-const LLM_KEY = 'sali-syksy26-llm', LLM_LEVEL = 'sali-syksy26-llm-level', LLM_RUN = 'sali-syksy26-llm-run';
-function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
-function lsSet(k, v){ try{ v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); }catch(e){} }
-function localCoachHTML(){
-  const L = coach.local;
-  const head = (sub) => `<div class="coach-h"><span class="coach-ic" aria-hidden="true">✦</span>
+const coach = { avail: null, sample: null, busy: false, text: '', err: '', q: '', ctl: null, cloud: false };
+/* Outside Claude (GitHub Pages) the coach uses a free open-weight model in the cloud: the Supabase Edge Function
+   "coach" (supabase/functions/coach) forwards the request to Groq and streams the answer back. The function only
+   serves signed-in users, and the Groq key stays in Supabase's secrets. */
+const CLOUD_COACH = { url: SB.url + '/functions/v1/coach', workouts: 12 };
+function coachHead(sub){
+  return `<div class="coach-h"><span class="coach-ic" aria-hidden="true">✦</span>
       <div><b>Valmentaja</b><small>${sub}</small></div></div>`;
-  if(L.state === 'nogpu') return `<section class="coach" aria-label="Valmentaja">${head('Avoin tekoälymalli puhelimessa')}
-    <p class="coach-note">Tämä selain ei tue WebGPU:ta, jota puhelimessa toimiva malli tarvitsee. Kokeile uutta Safaria tai Chromea.</p></section>`;
-  if(L.state === 'toobig') return `<section class="coach" aria-label="Valmentaja">${head('Avoin tekoälymalli puhelimessa')}
-    <p class="coach-note">Kevyinkin malli kaatoi sivun, joten puhelimen muisti ei riitä selaimessa toimivaan valmentajaan.</p>
-    <div class="coach-btns"><button type="button" data-coach="retry">Kokeile silti uudelleen</button></div></section>`;
-  if(L.state === 'need' || L.state === 'loading'){
-    const loading = L.state === 'loading';
-    return `<section class="coach" aria-label="Valmentaja">${head('Avoin tekoälymalli puhelimessa · treenitiedot eivät lähde laitteelta')}
-      <p class="coach-note">${L.from === 'cached' ? 'Malli käynnistetään selaimeen tallennetusta kopiosta.'
-        : `Malli ladataan kerran (${LOCAL_LLM.levels[L.level].size}) ja tallennetaan selaimeen. Lataa mieluiten wifissä. Pieni malli antaa suuntaa antavia neuvoja.`}</p>
-      ${L.notice ? `<p class="coach-note">${esc(L.notice)}</p>` : ''}
-      ${loading
-        ? `<div class="coach-load" aria-live="polite"><div class="coach-bar"><i id="coachBar" style="width:${L.pct}%"></i></div><span id="coachLoadTxt">${esc(loadText(L))}</span></div>`
-        : `<div class="coach-btns"><button type="button" data-coach="load">Lataa valmentaja</button></div>`}
-      ${coach.err ? `<p class="coach-err">${esc(coach.err)}</p>` : ''}
-    </section>`;
-  }
-  return null; // cached or ready: the normal coach card
 }
-function loadText(L){ return L.pct >= 100 ? 'Käynnistetään mallia…' : `Ladataan mallia… ${L.pct} %`; }
 function coachHTML(){
-  if(coach.local){ const h = localCoachHTML(); if(h !== null) return h; }
-  else if(coach.avail === false) return '';
+  if(coach.cloud && !acc.user) return `<section class="coach" aria-label="Valmentaja">${coachHead('Avoin tekoälymalli pilvessä')}
+    <p class="coach-note">Kirjaudu yllä, niin valmentaja on käytössä.</p></section>`;
+  if(coach.avail === false) return '';
   const dis = coach.busy || !coach.avail ? 'disabled' : '';
   const out = coach.busy && !coach.text
     ? `<div class="coach-out wait" id="coachOut" aria-live="polite">Valmentaja miettii…</div>`
     : coach.text ? `<div class="coach-out" id="coachOut" aria-live="polite">${esc(coach.text)}</div>` : '';
   const sub = !coach.avail ? 'Yhdistetään…'
-    : `${PROFILE.label}, ${ageNow(PROFILE.bornYear)} v · ${coach.local ? 'avoin malli puhelimessa' : 'kommentit, voimatasot ja kannustus'}`;
+    : `${PROFILE.label}, ${ageNow(PROFILE.bornYear)} v · ${coach.cloud ? 'avoin malli pilvessä' : 'kommentit, voimatasot ja kannustus'}`;
   return `<section class="coach" aria-label="Valmentaja">
-    <div class="coach-h"><span class="coach-ic" aria-hidden="true">✦</span>
-      <div><b>Valmentaja</b><small>${sub}</small></div></div>
+    ${coachHead(sub)}
     <div class="coach-btns">
       <button type="button" data-coach="last" ${dis}>Kommentoi viimeisin treeni</button>
       <button type="button" data-coach="trend" ${dis}>Arvioi kehitys</button>
@@ -1077,116 +1040,21 @@ Ohjeet:
 - Pidä vastaus lyhyenä: enintään noin 130 sanaa, 2–4 lyhyttä kappaletta. Ei otsikoita, ei markdownia, ei tähtiä. Voit käyttää yhden emojin.
 - Älä anna lääketieteellisiä diagnooseja; kivun tai vamman kohdalla kehota kuuntelemaan kehoa ja tarvittaessa hakemaan ammattiapua.
 - Jos dataa on vähän, sano se lyhyesti ja kannusta jatkamaan tallentamista.`;
-/* Outside Claude: check WebGPU and pick the model build; the model itself loads only when asked. */
-async function initLocalCoach(){
-  coach.local = { state: 'nogpu', pct: 0, level: 0, notice: '' };
-  let ad = null;
-  try{ if(navigator.gpu) ad = await navigator.gpu.requestAdapter(); }catch(e){}
-  if(!ad) return;
-  coach.f16 = !!(ad.features && ad.features.has('shader-f16'));
-  const L = coach.local, last = LOCAL_LLM.levels.length - 1;
-  L.level = Math.min(last, Math.max(0, parseInt(lsGet(LLM_LEVEL), 10) || 0));
-  // A run marker left behind means the page died while the model was loading or answering (out of memory):
-  // step down to a lighter model, or tell that even the lightest one does not fit.
-  if(lsGet(LLM_RUN)){
-    lsSet(LLM_RUN, null);
-    if(L.level >= last){ L.state = 'toobig'; setLocalModel(); return; }
-    L.level++; lsSet(LLM_LEVEL, String(L.level));
-    L.notice = 'Edellinen yritys kaatoi sivun, koska puhelimen muisti ei riittänyt. Valmentaja vaihtaa kevyempään malliin.';
-  }
-  setLocalModel();
-  const had = lsGet(LLM_KEY) === coach.model;
-  L.state = had ? 'cached' : 'need';
-  coach.avail = had;
-}
-document.addEventListener('visibilitychange', () => { if(document.hidden) lsSet(LLM_RUN, null); });
-function setLocalModel(){ const v = LOCAL_LLM.levels[coach.local.level]; coach.model = coach.f16 ? v.f16 : v.f32; }
-/* Free the browser cache of models no longer used (best effort). */
-async function dropOldModels(webllm){
-  const keep = coach.model;
-  const ids = LOCAL_LLM.old.concat(...LOCAL_LLM.levels.map(v => [v.f16, v.f32])).filter(id => id !== keep);
-  for(const id of ids){ try{ if(await webllm.hasModelInCache(id)) await webllm.deleteModelAllInfoInCache(id); }catch(e){} }
-}
-/* Load the open model into the browser (first time downloads it; later from the browser cache). */
-async function loadLocalCoach(){
-  const L = coach.local; if(!L) return false;
-  if(L.state === 'ready') return true;
-  if(L.state === 'loading') return false;
-  const prev = L.from = L.state;
-  L.state = 'loading'; L.pct = 0; coach.err = '';
-  if(view === 'prog') renderProgress();
-  try{
-    const webllm = await import(LOCAL_LLM.url);
-    coach.engine = await webllm.CreateMLCEngine(coach.model, { initProgressCallback: p => {
-      L.pct = Math.min(100, Math.round((p && p.progress || 0) * 100));
-      const b = document.getElementById('coachBar'), t = document.getElementById('coachLoadTxt');
-      if(b) b.style.width = L.pct + '%';
-      if(t) t.textContent = loadText(L);
-    }}, { context_window_size: LOCAL_LLM.ctx });
-    L.state = 'ready'; L.notice = ''; coach.avail = true;
-    lsSet(LLM_KEY, coach.model);
-    dropOldModels(webllm);
-  }catch(e){
-    console.warn('Local coach load failed', e);
-    L.state = prev === 'cached' ? 'cached' : 'need';
-    const m = String(e && e.message || '');
-    coach.err = /quota|storage|space/i.test(m) ? 'Selaimen tallennustila ei riitä mallille.'
-      : /memory|device.*lost|allocation/i.test(m) ? 'Puhelimen muisti ei riittänyt mallille. Sulje muita sovelluksia ja yritä uudelleen.'
-      : 'Mallin lataus epäonnistui. Tarkista verkkoyhteys ja yritä uudelleen.';
-    coach.err += ` (${`${(e && e.name) || 'Error'}: ${m || String(e)}`.slice(0, 220)})`;
-  }
-  if(view === 'prog') renderProgress();
-  return L.state === 'ready';
-}
 async function askCoach(mode){
   if(coach.busy) return;
-  if(coach.local){ if(!(await loadLocalCoach())) return; }
+  if(coach.cloud){ if(!acc.user) return; }
   else if(!coach.sample) return;
   let task;
   if(mode === 'last') task = 'Kommentoi viimeisintä tallennettua treeniä (listan viimeinen) verrattuna saman päivän aiempiin kertoihin.';
   else if(mode === 'trend') task = 'Arvioi kokonaiskehitys koko historian ajalta: mikä menee hyvin, mihin kannattaa kiinnittää huomiota.';
   else if(mode === 'level') task = 'Arvioi voimatasot: absoluuttinen ja kehonpainoon suhteutettu voima päänostoissa, taso yleisiin voimastandardeihin verrattuna, liikkeiden väliset epätasapainot (esim. kyykky vs. maastaveto, penkki vs. pystypunnerrus) ja mitä seuraava taso vaatisi. Tässä vastauksessa saa olla enintään noin 180 sanaa.';
   else { task = 'Treenaajan kysymys: ' + mode; }
-  const prompt = `${COACH_SYS}\n\n<treenidata>\n${coachData(coach.local ? LOCAL_LLM.workouts : 12)}\n</treenidata>\n\nTehtävä: ${task}`;
+  const data = `<treenidata>\n${coachData(coach.cloud ? CLOUD_COACH.workouts : 12)}\n</treenidata>\n\nTehtävä: ${task}`;
   coach.busy = true; coach.text = ''; coach.err = '';
   coach.ctl = new AbortController();
   renderProgress();
-  if(coach.local){
-    const eng = coach.engine;
-    coach.ctl.signal.addEventListener('abort', () => { try{ eng.interruptGenerate(); }catch(e){} });
-    // Marker for the answer phase, where Gemma 2 2B ran the iPhone out of memory and Safari reloaded the page.
-    // Cleared when done or when the app is left; still set on the next visit only after such a crash.
-    lsSet(LLM_RUN, coach.model);
-    try{
-      // No explicit resetChat(): the completions API starts a fresh conversation itself when the messages differ
-      const chunks = await eng.chat.completions.create({ messages: [{ role: 'user', content: prompt }], stream: true, temperature: 0.6, max_tokens: 450 });
-      let t = '';
-      for await (const ch of chunks){
-        t += (ch.choices && ch.choices[0] && ch.choices[0].delta && ch.choices[0].delta.content) || '';
-        coach.text = t.replace(/\*/g, '');   // the small model may still use markdown stars
-        const o = document.getElementById('coachOut');
-        if(o){ o.textContent = coach.text; o.classList.remove('wait'); }
-      }
-      coach.text = t.replace(/\*/g, '').trim();
-      if(!coach.text && !coach.ctl.signal.aborted) coach.err = 'Valmentaja ei vastannut. Yritä uudelleen.';
-    }catch(e){
-      console.warn('Local coach failed', e);
-      const m = String(e && e.message || '');
-      // Show the technical reason too, so a failure on the phone can be diagnosed from a screenshot
-      const why = `${(e && e.name) || 'Error'}: ${m || String(e)}`.slice(0, 220);
-      if(/context|too long|exceed/i.test(m)) coach.err = `Treenidataa oli liikaa mallille. (${why})`;
-      else {
-        coach.err = `Valmentaja ei pystynyt vastaamaan. Yritä uudelleen. (${why}; malli ${coach.model})`;
-        // Free the broken engine's GPU memory before the next try loads a fresh one
-        try{ await eng.unload(); }catch(_){}
-        coach.engine = null; coach.local.state = 'cached';
-      }
-    }
-    lsSet(LLM_RUN, null);
-    coach.busy = false; coach.ctl = null;
-    if(view === 'prog') renderProgress();
-    return;
-  }
+  if(coach.cloud){ await askCloudCoach(data); return; }
+  const prompt = `${COACH_SYS}\n\n${data}`;
   try{
     const r = await coach.sample(prompt, { cache: false, signal: coach.ctl.signal, onText: ({text}) => {
       coach.text = text;
@@ -1206,14 +1074,58 @@ async function askCoach(mode){
   coach.busy = false; coach.ctl = null;
   if(view === 'prog') renderProgress();
 }
+/* Cloud coach (Pages): POST to the Supabase Edge Function with the user's session token; the answer streams back
+   as OpenAI-style server-sent events ("data: {choices:[{delta:{content}}]}", ending with "data: [DONE]"). */
+async function askCloudCoach(prompt){
+  const show = () => { const o = document.getElementById('coachOut'); if(o){ o.textContent = coach.text; o.classList.remove('wait'); } };
+  try{
+    const { data } = await acc.sb.auth.getSession();
+    const token = data && data.session && data.session.access_token;
+    if(!token) throw Object.assign(new Error('no session'), { status: 401 });
+    const res = await fetch(CLOUD_COACH.url, {
+      method: 'POST', signal: coach.ctl.signal,
+      headers: { 'Content-Type': 'application/json', 'apikey': SB.key, 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ system: COACH_SYS, prompt })
+    });
+    if(!res.ok || !res.body){
+      let info = {}; try{ info = await res.json(); }catch(e){}
+      throw Object.assign(new Error(info.error || ('HTTP ' + res.status)), { status: res.status, info });
+    }
+    const rd = res.body.getReader(), dec = new TextDecoder();
+    let buf = '', t = '';
+    for(;;){
+      const { value, done } = await rd.read();
+      if(done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n'); buf = lines.pop();
+      for(const ln of lines){
+        const s = ln.trim(); if(!s.startsWith('data:')) continue;
+        const d = s.slice(5).trim(); if(d === '[DONE]') continue;
+        try{ const j = JSON.parse(d); t += (j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content) || ''; }catch(e){}
+      }
+      coach.text = t.replace(/\*/g, ''); show();
+    }
+    coach.text = t.replace(/\*/g, '').trim();
+    if(!coach.text) coach.err = 'Valmentaja ei vastannut. Yritä uudelleen.';
+  }catch(e){
+    if(e && e.name === 'AbortError'){ /* stopped by the user: keep what came */ }
+    else {
+      console.warn('Cloud coach failed', e);
+      const st = e && e.status, er = e && e.info && e.info.error;
+      coach.err = st === 401 ? 'Kirjaudu uudelleen sisään ja yritä sitten uudestaan.'
+        : st === 404 ? 'Valmentajan palvelinfunktiota ei ole vielä otettu käyttöön Supabasessa.'
+        : er === 'no_key' ? 'Mallipalvelun avain (GROQ_API_KEY) puuttuu Supabasen asetuksista.'
+        : st === 429 ? 'Ilmaisen mallin käyttöraja täyttyi hetkeksi. Yritä hetken päästä uudelleen.'
+        : st ? `Valmentaja ei pystynyt vastaamaan (virhe ${st}${e.info && e.info.status ? ' / ' + e.info.status : ''}). Yritä uudelleen.`
+        : 'Yhteys valmentajaan katkesi. Tarkista verkkoyhteys ja yritä uudelleen.';
+    }
+  }
+  coach.busy = false; coach.ctl = null;
+  if(view === 'prog') renderProgress();
+}
 $('progView').addEventListener('click', ev => {
   const b = ev.target.closest('[data-coach]'); if(!b) return;
   if(b.dataset.coach === 'stop'){ coach.ctl && coach.ctl.abort(); return; }
-  if(b.dataset.coach === 'load'){ loadLocalCoach(); return; }
-  if(b.dataset.coach === 'retry'){   // even the lightest model crashed: allow one more try with it
-    coach.local.state = lsGet(LLM_KEY) === coach.model ? 'cached' : 'need'; coach.avail = coach.local.state === 'cached';
-    renderProgress(); return;
-  }
   askCoach(b.dataset.coach);
 });
 $('progView').addEventListener('input', ev => { if(ev.target.id === 'coachQ') coach.q = ev.target.value; });
@@ -1267,8 +1179,15 @@ $('progView').addEventListener('click', async ev => {
   try{ if(window.claude && typeof window.claude.use === 'function') s = await window.claude.use('sample'); }catch(e){}
   coach.sample = typeof s === 'function' ? s : null;
   coach.avail = !!coach.sample;
-  if(!coach.sample && !inClaude) await initLocalCoach();
+  if(!coach.sample && SB_ON){ coach.cloud = true; coach.avail = true; }   // Pages: cloud coach for signed-in users
   if(view === 'prog') renderProgress();
+})();
+/* The earlier in-browser coach (WebLLM) left up to ~1.5 GB of model files in the browser: free that space once. */
+(async () => {
+  try{
+    ['sali-syksy26-llm', 'sali-syksy26-llm-level', 'sali-syksy26-llm-run'].forEach(k => localStorage.removeItem(k));
+    if(window.caches) for(const k of await caches.keys()) if(/^webllm/i.test(k)) await caches.delete(k);
+  }catch(e){}
 })();
 
 /* ---------- Render orchestration ---------- */

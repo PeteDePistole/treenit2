@@ -43,7 +43,7 @@ export function createClient(){
         const u = (db().users || {})[email];
         if(!u || u.password !== password) return { data: {}, error: { message: 'Invalid login credentials' } };
         if(!u.confirmed) return { data: {}, error: { message: 'Email not confirmed' } };
-        const s = { user: { id: UID, email } }; localStorage.setItem('MOCKSESSION', JSON.stringify(s)); return { data: { user: s.user, session: s }, error: null };
+        const s = { user: { id: UID, email }, access_token: 'mock-token' }; localStorage.setItem('MOCKSESSION', JSON.stringify(s)); return { data: { user: s.user, session: s }, error: null };
       },
       signInWithOtp: async ({ email }) => { const d = db(); d.sent[email] = '123456'; put(d); return { error: null }; },
       verifyOtp: async ({ email, token }) => {
