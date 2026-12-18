@@ -310,6 +310,10 @@ table.ht td.c{color:var(--muted);font-style:italic;overflow-wrap:anywhere}
 .coach-out{margin-top:14px;padding:14px;border-radius:14px;background:rgba(0,0,0,.22);white-space:pre-wrap;overflow-wrap:anywhere;font-size:14.5px;line-height:1.55}
 .coach-out.wait{color:var(--muted);font-style:italic}
 .coach-err{margin:10px 0 0;font-size:13px;color:#ff6b78}
+.coach-note{margin:12px 0 0;font-size:13px;line-height:1.5;color:var(--muted)}
+.coach-load{margin-top:14px;display:grid;gap:6px;font-size:13px;color:var(--muted)}
+.coach-bar{height:8px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}
+.coach-bar i{display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,var(--teal),var(--violet));transition:width .3s}
 .coach-stop{margin-top:8px;background:none;border:0;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;text-decoration:underline}
 
 /* Rest timer + toast */
@@ -963,16 +967,48 @@ function renderProgress(){
 }
 
 /* ---------- AI coach ---------- */
-const coach = { avail: null, sample: null, busy: false, text: '', err: '', q: '', ctl: null };
+const coach = { avail: null, sample: null, busy: false, text: '', err: '', q: '', ctl: null, local: null, engine: null, model: '' };
+/* Outside Claude (GitHub Pages) the coach runs a free open model in the browser with WebLLM (WebGPU).
+   The model is downloaded once on request and kept in the browser's cache; nothing leaves the device. */
+const LOCAL_LLM = {
+  url: 'https://esm.run/@mlc-ai/web-llm@0.2',
+  model: 'gemma-2-2b-it-q4f16_1-MLC',      // needs the WebGPU shader-f16 feature
+  model32: 'gemma-2-2b-it-q4f32_1-MLC',    // fallback without shader-f16
+  size: 'noin 1,5 Gt',
+  workouts: 4                               // the small model has a 4k-token context, so send fewer workouts
+};
+function localCoachHTML(){
+  const L = coach.local;
+  const head = (sub) => `<div class="coach-h"><span class="coach-ic" aria-hidden="true">✦</span>
+      <div><b>Valmentaja</b><small>${sub}</small></div></div>`;
+  if(L.state === 'nogpu') return `<section class="coach" aria-label="Valmentaja">${head('Avoin tekoälymalli puhelimessa')}
+    <p class="coach-note">Tämä selain ei tue WebGPU:ta, jota puhelimessa toimiva malli tarvitsee. Kokeile uutta Safaria tai Chromea.</p></section>`;
+  if(L.state === 'need' || L.state === 'loading'){
+    const loading = L.state === 'loading';
+    return `<section class="coach" aria-label="Valmentaja">${head('Avoin tekoälymalli puhelimessa · treenitiedot eivät lähde laitteelta')}
+      <p class="coach-note">${L.from === 'cached' ? 'Malli käynnistetään selaimeen tallennetusta kopiosta.'
+        : `Malli ladataan kerran (${LOCAL_LLM.size}) ja tallennetaan selaimeen. Lataa mieluiten wifissä. Pieni malli antaa suuntaa antavia neuvoja.`}</p>
+      ${loading
+        ? `<div class="coach-load" aria-live="polite"><div class="coach-bar"><i id="coachBar" style="width:${L.pct}%"></i></div><span id="coachLoadTxt">${esc(loadText(L))}</span></div>`
+        : `<div class="coach-btns"><button type="button" data-coach="load">Lataa valmentaja</button></div>`}
+      ${coach.err ? `<p class="coach-err">${esc(coach.err)}</p>` : ''}
+    </section>`;
+  }
+  return null; // cached or ready: the normal coach card
+}
+function loadText(L){ return L.pct >= 100 ? 'Käynnistetään mallia…' : `Ladataan mallia… ${L.pct} %`; }
 function coachHTML(){
-  if(coach.avail === false) return '';
+  if(coach.local){ const h = localCoachHTML(); if(h !== null) return h; }
+  else if(coach.avail === false) return '';
   const dis = coach.busy || !coach.avail ? 'disabled' : '';
   const out = coach.busy && !coach.text
     ? `<div class="coach-out wait" id="coachOut" aria-live="polite">Valmentaja miettii…</div>`
     : coach.text ? `<div class="coach-out" id="coachOut" aria-live="polite">${esc(coach.text)}</div>` : '';
+  const sub = !coach.avail ? 'Yhdistetään…'
+    : `${PROFILE.label}, ${ageNow(PROFILE.bornYear)} v · ${coach.local ? 'avoin malli puhelimessa' : 'kommentit, voimatasot ja kannustus'}`;
   return `<section class="coach" aria-label="Valmentaja">
     <div class="coach-h"><span class="coach-ic" aria-hidden="true">✦</span>
-      <div><b>Valmentaja</b><small>${coach.avail ? `${PROFILE.label}, ${ageNow(PROFILE.bornYear)} v · kommentit, voimatasot ja kannustus` : 'Yhdistetään…'}</small></div></div>
+      <div><b>Valmentaja</b><small>${sub}</small></div></div>
     <div class="coach-btns">
       <button type="button" data-coach="last" ${dis}>Kommentoi viimeisin treeni</button>
       <button type="button" data-coach="trend" ${dis}>Arvioi kehitys</button>
@@ -987,7 +1023,7 @@ function coachHTML(){
     ${coach.err ? `<p class="coach-err">${esc(coach.err)}</p>` : ''}
   </section>`;
 }
-function coachData(){
+function coachData(n = 12){
   const ph = PHASES.find(x => x.k === state.phase) || PHASES[0];
   const lines = [`Treenaaja: ${PROFILE.sex}, ikä noin ${ageNow(PROFILE.bornYear)} v (syntynyt ${PROFILE.bornYear})`,
     `Jakso: ${ph.b} (${ph.t})`, `Tallennettuja treenejä: ${history.length}`];
@@ -1007,8 +1043,8 @@ function coachData(){
     lines.push('', `Voimatasot (e1RM kg${lbw ? `, suhde viimeisimpään kehonpainoon ${fmt1(lbw)} kg` : ', kehonpainoa ei kirjattu'}):`);
     lv.forEach(o => lines.push(`- ${o.n}: viimeisin ${fmt1(o.last)} (${o.lastDate}), paras ${fmt1(o.best)}, ensimmäinen ${fmt1(o.first)}, kertoja ${o.cnt}${lbw ? `, viimeisin × kehonpaino ${(o.last/lbw).toFixed(2)}, paras × kehonpaino ${(o.best/lbw).toFixed(2)}` : ''}`));
   }
-  lines.push('', 'Treenit (vanhin ensin, enintään 12 viimeisintä):');
-  history.slice(-12).forEach(h => {
+  lines.push('', `Treenit (vanhin ensin, enintään ${n} viimeisintä):`);
+  history.slice(-n).forEach(h => {
     lines.push(`\n${h.date} – Päivä ${h.day+1}: ${h.dayName || ''}${h.phase ? ' [' + h.phase + ']' : ''}`);
     (h.ex||[]).forEach(e => {
       const m = metric(e); const all = (e.sets||[]).length, done = (e.sets||[]).filter(s => s.d).length;
@@ -1028,17 +1064,84 @@ Ohjeet:
 - Pidä vastaus lyhyenä: enintään noin 130 sanaa, 2–4 lyhyttä kappaletta. Ei otsikoita, ei markdownia, ei tähtiä. Voit käyttää yhden emojin.
 - Älä anna lääketieteellisiä diagnooseja; kivun tai vamman kohdalla kehota kuuntelemaan kehoa ja tarvittaessa hakemaan ammattiapua.
 - Jos dataa on vähän, sano se lyhyesti ja kannusta jatkamaan tallentamista.`;
+/* Outside Claude: check WebGPU and pick the model build; the model itself loads only when asked. */
+async function initLocalCoach(){
+  coach.local = { state: 'nogpu', pct: 0 };
+  let ad = null;
+  try{ if(navigator.gpu) ad = await navigator.gpu.requestAdapter(); }catch(e){}
+  if(!ad) return;
+  coach.model = ad.features && ad.features.has('shader-f16') ? LOCAL_LLM.model : LOCAL_LLM.model32;
+  let had = false; try{ had = localStorage.getItem('sali-syksy26-llm') === coach.model; }catch(e){}
+  coach.local.state = had ? 'cached' : 'need';
+  coach.avail = had;
+}
+/* Load the open model into the browser (first time downloads it; later from the browser cache). */
+async function loadLocalCoach(){
+  const L = coach.local; if(!L) return false;
+  if(L.state === 'ready') return true;
+  if(L.state === 'loading') return false;
+  const prev = L.from = L.state;
+  L.state = 'loading'; L.pct = 0; coach.err = '';
+  if(view === 'prog') renderProgress();
+  try{
+    const webllm = await import(LOCAL_LLM.url);
+    coach.engine = await webllm.CreateMLCEngine(coach.model, { initProgressCallback: p => {
+      L.pct = Math.min(100, Math.round((p && p.progress || 0) * 100));
+      const b = document.getElementById('coachBar'), t = document.getElementById('coachLoadTxt');
+      if(b) b.style.width = L.pct + '%';
+      if(t) t.textContent = loadText(L);
+    }});
+    L.state = 'ready'; coach.avail = true;
+    try{ localStorage.setItem('sali-syksy26-llm', coach.model); }catch(e){}
+  }catch(e){
+    console.warn('Local coach load failed', e);
+    L.state = prev === 'cached' ? 'cached' : 'need';
+    const m = String(e && e.message || '');
+    coach.err = /quota|storage|space/i.test(m) ? 'Selaimen tallennustila ei riitä mallille.'
+      : /memory|device.*lost|allocation/i.test(m) ? 'Puhelimen muisti ei riittänyt mallille. Sulje muita sovelluksia ja yritä uudelleen.'
+      : 'Mallin lataus epäonnistui. Tarkista verkkoyhteys ja yritä uudelleen.';
+  }
+  if(view === 'prog') renderProgress();
+  return L.state === 'ready';
+}
 async function askCoach(mode){
-  if(!coach.sample || coach.busy) return;
+  if(coach.busy) return;
+  if(coach.local){ if(!(await loadLocalCoach())) return; }
+  else if(!coach.sample) return;
   let task;
   if(mode === 'last') task = 'Kommentoi viimeisintä tallennettua treeniä (listan viimeinen) verrattuna saman päivän aiempiin kertoihin.';
   else if(mode === 'trend') task = 'Arvioi kokonaiskehitys koko historian ajalta: mikä menee hyvin, mihin kannattaa kiinnittää huomiota.';
   else if(mode === 'level') task = 'Arvioi voimatasot: absoluuttinen ja kehonpainoon suhteutettu voima päänostoissa, taso yleisiin voimastandardeihin verrattuna, liikkeiden väliset epätasapainot (esim. kyykky vs. maastaveto, penkki vs. pystypunnerrus) ja mitä seuraava taso vaatisi. Tässä vastauksessa saa olla enintään noin 180 sanaa.';
   else { task = 'Treenaajan kysymys: ' + mode; }
-  const prompt = `${COACH_SYS}\n\n<treenidata>\n${coachData()}\n</treenidata>\n\nTehtävä: ${task}`;
+  const prompt = `${COACH_SYS}\n\n<treenidata>\n${coachData(coach.local ? LOCAL_LLM.workouts : 12)}\n</treenidata>\n\nTehtävä: ${task}`;
   coach.busy = true; coach.text = ''; coach.err = '';
   coach.ctl = new AbortController();
   renderProgress();
+  if(coach.local){
+    const eng = coach.engine;
+    coach.ctl.signal.addEventListener('abort', () => { try{ eng.interruptGenerate(); }catch(e){} });
+    try{
+      await eng.resetChat();
+      const chunks = await eng.chat.completions.create({ messages: [{ role: 'user', content: prompt }], stream: true, temperature: 0.6, max_tokens: 450 });
+      let t = '';
+      for await (const ch of chunks){
+        t += (ch.choices && ch.choices[0] && ch.choices[0].delta && ch.choices[0].delta.content) || '';
+        coach.text = t.replace(/\*/g, '');   // the small model may still use markdown stars
+        const o = document.getElementById('coachOut');
+        if(o){ o.textContent = coach.text; o.classList.remove('wait'); }
+      }
+      coach.text = t.replace(/\*/g, '').trim();
+      if(!coach.text && !coach.ctl.signal.aborted) coach.err = 'Valmentaja ei vastannut. Yritä uudelleen.';
+    }catch(e){
+      console.warn('Local coach failed', e);
+      const m = String(e && e.message || '');
+      if(/context|too long|exceed/i.test(m)) coach.err = 'Treenidataa oli liikaa mallille. Kysy lyhyemmin tai yritä uudelleen.';
+      else { coach.err = 'Valmentaja ei pystynyt vastaamaan. Yritä uudelleen.'; coach.engine = null; coach.local.state = 'cached'; }
+    }
+    coach.busy = false; coach.ctl = null;
+    if(view === 'prog') renderProgress();
+    return;
+  }
   try{
     const r = await coach.sample(prompt, { cache: false, signal: coach.ctl.signal, onText: ({text}) => {
       coach.text = text;
@@ -1061,6 +1164,7 @@ async function askCoach(mode){
 $('progView').addEventListener('click', ev => {
   const b = ev.target.closest('[data-coach]'); if(!b) return;
   if(b.dataset.coach === 'stop'){ coach.ctl && coach.ctl.abort(); return; }
+  if(b.dataset.coach === 'load'){ loadLocalCoach(); return; }
   askCoach(b.dataset.coach);
 });
 $('progView').addEventListener('input', ev => { if(ev.target.id === 'coachQ') coach.q = ev.target.value; });
@@ -1114,6 +1218,7 @@ $('progView').addEventListener('click', async ev => {
   try{ if(window.claude && typeof window.claude.use === 'function') s = await window.claude.use('sample'); }catch(e){}
   coach.sample = typeof s === 'function' ? s : null;
   coach.avail = !!coach.sample;
+  if(!coach.sample && !inClaude) await initLocalCoach();
   if(view === 'prog') renderProgress();
 })();
 
