@@ -973,22 +973,34 @@ const coach = { avail: null, sample: null, busy: false, text: '', err: '', q: ''
 const LOCAL_LLM = {
   // Pinned: from 0.2.80 on, the new TVM-FFI runtime fails on iPhone Safari with "Object has already been disposed"
   url: 'https://esm.run/@mlc-ai/web-llm@0.2.79',
-  model: 'gemma-2-2b-it-q4f16_1-MLC',      // needs the WebGPU shader-f16 feature
-  model32: 'gemma-2-2b-it-q4f32_1-MLC',    // fallback without shader-f16
-  size: 'noin 1,5 Gt',
-  workouts: 4                               // the small model has a 4k-token context, so send fewer workouts
+  // Lightest-first is too weak, heaviest crashes iPhone Safari (Gemma 2 2B, 1.9 GB GPU memory, killed the page).
+  // Start from the first; if the page dies while the model runs, the next visit steps down one level.
+  levels: [
+    { f16: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', f32: 'Qwen2.5-1.5B-Instruct-q4f32_1-MLC', size: 'noin 1 Gt' },   // ~1.6 GB GPU memory
+    { f16: 'Llama-3.2-1B-Instruct-q4f16_1-MLC', f32: 'Llama-3.2-1B-Instruct-q4f32_1-MLC', size: 'noin 0,7 Gt' }  // ~0.9 GB GPU memory
+  ],
+  old: ['gemma-2-2b-it-q4f16_1-MLC', 'gemma-2-2b-it-q4f32_1-MLC'],  // earlier models whose cache is freed
+  ctx: 4096,                                // the models' 4k-token context (KV cache is small for these models)
+  workouts: 3                               // Finnish takes many tokens, so send only the latest workouts
 };
+const LLM_KEY = 'sali-syksy26-llm', LLM_LEVEL = 'sali-syksy26-llm-level', LLM_RUN = 'sali-syksy26-llm-run';
+function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function lsSet(k, v){ try{ v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); }catch(e){} }
 function localCoachHTML(){
   const L = coach.local;
   const head = (sub) => `<div class="coach-h"><span class="coach-ic" aria-hidden="true">✦</span>
       <div><b>Valmentaja</b><small>${sub}</small></div></div>`;
   if(L.state === 'nogpu') return `<section class="coach" aria-label="Valmentaja">${head('Avoin tekoälymalli puhelimessa')}
     <p class="coach-note">Tämä selain ei tue WebGPU:ta, jota puhelimessa toimiva malli tarvitsee. Kokeile uutta Safaria tai Chromea.</p></section>`;
+  if(L.state === 'toobig') return `<section class="coach" aria-label="Valmentaja">${head('Avoin tekoälymalli puhelimessa')}
+    <p class="coach-note">Kevyinkin malli kaatoi sivun, joten puhelimen muisti ei riitä selaimessa toimivaan valmentajaan.</p>
+    <div class="coach-btns"><button type="button" data-coach="retry">Kokeile silti uudelleen</button></div></section>`;
   if(L.state === 'need' || L.state === 'loading'){
     const loading = L.state === 'loading';
     return `<section class="coach" aria-label="Valmentaja">${head('Avoin tekoälymalli puhelimessa · treenitiedot eivät lähde laitteelta')}
       <p class="coach-note">${L.from === 'cached' ? 'Malli käynnistetään selaimeen tallennetusta kopiosta.'
-        : `Malli ladataan kerran (${LOCAL_LLM.size}) ja tallennetaan selaimeen. Lataa mieluiten wifissä. Pieni malli antaa suuntaa antavia neuvoja.`}</p>
+        : `Malli ladataan kerran (${LOCAL_LLM.levels[L.level].size}) ja tallennetaan selaimeen. Lataa mieluiten wifissä. Pieni malli antaa suuntaa antavia neuvoja.`}</p>
+      ${L.notice ? `<p class="coach-note">${esc(L.notice)}</p>` : ''}
       ${loading
         ? `<div class="coach-load" aria-live="polite"><div class="coach-bar"><i id="coachBar" style="width:${L.pct}%"></i></div><span id="coachLoadTxt">${esc(loadText(L))}</span></div>`
         : `<div class="coach-btns"><button type="button" data-coach="load">Lataa valmentaja</button></div>`}
@@ -1067,14 +1079,33 @@ Ohjeet:
 - Jos dataa on vähän, sano se lyhyesti ja kannusta jatkamaan tallentamista.`;
 /* Outside Claude: check WebGPU and pick the model build; the model itself loads only when asked. */
 async function initLocalCoach(){
-  coach.local = { state: 'nogpu', pct: 0 };
+  coach.local = { state: 'nogpu', pct: 0, level: 0, notice: '' };
   let ad = null;
   try{ if(navigator.gpu) ad = await navigator.gpu.requestAdapter(); }catch(e){}
   if(!ad) return;
-  coach.model = ad.features && ad.features.has('shader-f16') ? LOCAL_LLM.model : LOCAL_LLM.model32;
-  let had = false; try{ had = localStorage.getItem('sali-syksy26-llm') === coach.model; }catch(e){}
-  coach.local.state = had ? 'cached' : 'need';
+  coach.f16 = !!(ad.features && ad.features.has('shader-f16'));
+  const L = coach.local, last = LOCAL_LLM.levels.length - 1;
+  L.level = Math.min(last, Math.max(0, parseInt(lsGet(LLM_LEVEL), 10) || 0));
+  // A run marker left behind means the page died while the model was loading or answering (out of memory):
+  // step down to a lighter model, or tell that even the lightest one does not fit.
+  if(lsGet(LLM_RUN)){
+    lsSet(LLM_RUN, null);
+    if(L.level >= last){ L.state = 'toobig'; setLocalModel(); return; }
+    L.level++; lsSet(LLM_LEVEL, String(L.level));
+    L.notice = 'Edellinen yritys kaatoi sivun, koska puhelimen muisti ei riittänyt. Valmentaja vaihtaa kevyempään malliin.';
+  }
+  setLocalModel();
+  const had = lsGet(LLM_KEY) === coach.model;
+  L.state = had ? 'cached' : 'need';
   coach.avail = had;
+}
+document.addEventListener('visibilitychange', () => { if(document.hidden) lsSet(LLM_RUN, null); });
+function setLocalModel(){ const v = LOCAL_LLM.levels[coach.local.level]; coach.model = coach.f16 ? v.f16 : v.f32; }
+/* Free the browser cache of models no longer used (best effort). */
+async function dropOldModels(webllm){
+  const keep = coach.model;
+  const ids = LOCAL_LLM.old.concat(...LOCAL_LLM.levels.map(v => [v.f16, v.f32])).filter(id => id !== keep);
+  for(const id of ids){ try{ if(await webllm.hasModelInCache(id)) await webllm.deleteModelAllInfoInCache(id); }catch(e){} }
 }
 /* Load the open model into the browser (first time downloads it; later from the browser cache). */
 async function loadLocalCoach(){
@@ -1091,9 +1122,10 @@ async function loadLocalCoach(){
       const b = document.getElementById('coachBar'), t = document.getElementById('coachLoadTxt');
       if(b) b.style.width = L.pct + '%';
       if(t) t.textContent = loadText(L);
-    }});
-    L.state = 'ready'; coach.avail = true;
-    try{ localStorage.setItem('sali-syksy26-llm', coach.model); }catch(e){}
+    }}, { context_window_size: LOCAL_LLM.ctx });
+    L.state = 'ready'; L.notice = ''; coach.avail = true;
+    lsSet(LLM_KEY, coach.model);
+    dropOldModels(webllm);
   }catch(e){
     console.warn('Local coach load failed', e);
     L.state = prev === 'cached' ? 'cached' : 'need';
@@ -1122,6 +1154,9 @@ async function askCoach(mode){
   if(coach.local){
     const eng = coach.engine;
     coach.ctl.signal.addEventListener('abort', () => { try{ eng.interruptGenerate(); }catch(e){} });
+    // Marker for the answer phase, where Gemma 2 2B ran the iPhone out of memory and Safari reloaded the page.
+    // Cleared when done or when the app is left; still set on the next visit only after such a crash.
+    lsSet(LLM_RUN, coach.model);
     try{
       // No explicit resetChat(): the completions API starts a fresh conversation itself when the messages differ
       const chunks = await eng.chat.completions.create({ messages: [{ role: 'user', content: prompt }], stream: true, temperature: 0.6, max_tokens: 450 });
@@ -1147,6 +1182,7 @@ async function askCoach(mode){
         coach.engine = null; coach.local.state = 'cached';
       }
     }
+    lsSet(LLM_RUN, null);
     coach.busy = false; coach.ctl = null;
     if(view === 'prog') renderProgress();
     return;
@@ -1174,6 +1210,10 @@ $('progView').addEventListener('click', ev => {
   const b = ev.target.closest('[data-coach]'); if(!b) return;
   if(b.dataset.coach === 'stop'){ coach.ctl && coach.ctl.abort(); return; }
   if(b.dataset.coach === 'load'){ loadLocalCoach(); return; }
+  if(b.dataset.coach === 'retry'){   // even the lightest model crashed: allow one more try with it
+    coach.local.state = lsGet(LLM_KEY) === coach.model ? 'cached' : 'need'; coach.avail = coach.local.state === 'cached';
+    renderProgress(); return;
+  }
   askCoach(b.dataset.coach);
 });
 $('progView').addEventListener('input', ev => { if(ev.target.id === 'coachQ') coach.q = ev.target.value; });
